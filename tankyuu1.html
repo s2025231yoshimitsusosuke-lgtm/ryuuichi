@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>龍ケ崎市 飲食店マップ</title>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+:root {
+  --card-bg: #fff;
+  --accent: #0078ff;
+  --muted: #666;
+}
+body {
+  margin: 0;
+  font-family: "Noto Sans JP", system-ui, sans-serif;
+  background: #f2f4f7;
+}
+#map {
+  height: 100vh;
+  width: 100%;
+}
+header.appbar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 10px;
+  z-index: 1000;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  box-shadow: 0 6px 20px rgba(8, 22, 48, 0.12);
+}
+header h1 {
+  margin: 0;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+input[type="text"], select {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #ddd;
+  font-size: 14px;
+}
+button#locateBtn {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+button#locateBtn:active {
+  transform: translateY(1px);
+}
+.popup-img {
+  width: 240px;
+  height: 140px;
+  object-fit: cover;
+  border-radius: 8px;
+  display: block;
+  margin: 0 auto 6px;
+}
+.fav-btn {
+  background: #ffd43b;
+  border: none;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.rating-star {
+  color: #ffb400;
+  font-weight: 700;
+}
+@media(max-width:600px) {
+  header.appbar {
+    left: 8px; right: 8px; top: 8px; padding: 8px;
+  }
+  .popup-img { width: 180px; height: 110px; }
+  input[type="text"], select { width: 100%; }
+  .controls { flex-direction: column; align-items: stretch; gap: 6px; width: 100%; }
+}
+.marker-div {
+  width: 28px; height: 28px; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 14px; border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+}
+.star-badge {
+  position: relative;
+  left: 8px; top: -8px;
+  display: inline-block;
+  background: rgba(255,212,59,0.95);
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+</style>
+</head>
+
+<body>
+<header class="appbar">
+  <div class="top-row" style="gap:12px; align-items:center;">
+    <h1>🍜 龍ケ崎市 飲食店マップ（完全版）</h1>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button id="locateBtn">📍 現在地</button>
+      <button class="fav-list-btn" id="showFavsBtn">★ お気に入りを見る</button>
+    </div>
+  </div>
+  <div class="controls" style="margin-top:6px; width:100%;">
+    <select id="categoryFilter">
+      <option value="all">すべて</option>
+      <option value="ラーメン">ラーメン</option>
+      <option value="カフェ">カフェ</option>
+      <option value="寿司">寿司</option>
+      <option value="焼肉">焼肉</option>
+      <option value="中華">中華</option>
+      <option value="居酒屋">居酒屋</option>
+      <option value="スイーツ">スイーツ</option>
+      <option value="その他">その他</option>
+    </select>
+    <input type="text" id="searchBox" placeholder="店名で検索（例：ラーメン）">
+  </div>
+</header>
+
+<div id="map"></div>
+
+<script>
+function categoryColor(cat){
+  switch(cat){
+    case "ラーメン": return "#e63946";
+    case "カフェ": return "#2a9d8f";
+    case "寿司": return "#0077b6";
+    case "焼肉": return "#d6336c";
+    case "中華": return "#f4a261";
+    case "居酒屋": return "#6f42c1";
+    case "スイーツ": return "#e76f51";
+    default: return "#4a5568";
+  }
+}
+
+function makeDivIcon(cat, isFav=false){
+  const color = categoryColor(cat);
+  const emoji = (cat==="ラーメン"?"🍜":cat==="カフェ"?"☕":cat==="寿司"?"🍣":cat==="焼肉"?"🥩":cat==="中華"?"🥡":cat==="居酒屋"?"🍶":cat==="スイーツ"?"🍰":"🍽️");
+  const starHTML = isFav ? '<span class="star-badge">★</span>' : "";
+  const html = `<div style="position:relative;"><div class="marker-div" style="background:${color}">${emoji}</div>${starHTML}</div>`;
+  return L.divIcon({ html, className:'custom-div-icon', iconSize:[34,34], iconAnchor:[17,34], popupAnchor:[0,-36]});
+}
+
+// 地図初期化
+const map = L.map('map').setView([35.900, 140.180], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+
+// 店舗データ（例は短縮）
+const stores = [
+  {name:"5ENCAFE",cat:"カフェ",lat:35.9128382,lng:140.184691,img:"https://placehold.co/480x320?text=Cafe+1",info:"フルーツがたくさん乗ったパフェが有名。11:00-20:00"},
+  {name:"ラーメン龍神",cat:"ラーメン",lat:35.9000,lng:140.1800,img:"https://placehold.co/480x320?text=Ramen+1",info:"濃厚とんこつスープが人気。11:00-22:00"},
+  {name:"カフェ風の森",cat:"カフェ",lat:35.9050,lng:140.1850,img:"https://placehold.co/480x320?text=Cafe+2",info:"静かな雰囲気のカフェ。10:00-19:00"}
+];
+// ローカルストレージ
+let favorites = JSON.parse(localStorage.getItem('rs_favorites')||'[]');
+let reviews = JSON.parse(localStorage.getItem('rs_reviews')||'{}');
+
+let markerObjs = [];
+
+function renderMarkers(filter='all', keyword=''){
+  markerObjs.forEach(o=>map.removeLayer(o.marker));
+  markerObjs=[];
+  stores.forEach((s,idx)=>{
+    if(filter!=='all' && s.cat!==filter) return;
+    if(keyword && !s.name.includes(keyword) && !s.cat.includes(keyword)) return;
+    const isFav=favorites.includes(s.name);
+    const icon=makeDivIcon(s.cat,isFav);
+    const marker=L.marker([s.lat,s.lng],{icon}).addTo(map);
+    marker.on('click',()=>openStorePopup(s,idx,marker));
+    markerObjs.push({store:s,marker});
+  });
+}
+
+function escapeHtml(s){return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));}
+
+function renderReviewListHTML(name){
+  const arr=reviews[name]||[];
+  if(!arr.length) return `<div style="color:var(--muted);">まだレビューはありません。</div>`;
+  return arr.slice().reverse().map(r=>`<div style="margin-bottom:8px;"><div><span class="rating-star">★${r.rating}</span> <small style="color:#999">(${new Date(r.date).toLocaleString()})</small></div><div style="margin-top:4px;">${escapeHtml(r.text||'')}</div></div>`).join('');
+}
+
+function avgRatingFor(name){
+  const arr=reviews[name]||[];
+  if(!arr.length) return null;
+  const s=arr.reduce((a,b)=>a+b.rating,0);
+  return (s/arr.length).toFixed(1);
+}
+
+function openStorePopup(store, idx, marker){
+  const avg=avgRatingFor(store.name);
+  const avgLabel=avg?`<div><span class="rating-star">★ ${avg}</span> (${(reviews[store.name]||[]).length}件)</div>`:`<div style="color:var(--muted)">評価はまだありません</div>`;
+  const isFav=favorites.includes(store.name);
+  const favText=isFav?'★ お気に入り中':'☆ お気に入り';
+  const id=store.name.replace(/\s+/g,'_');
+  const html=`
+  <div style="min-width:260px;text-align:center;font-size:14px;">
+    <img src="${store.img}" class="popup-img" alt="${store.name}">
+    <b>${store.name}</b><br>
+    <small style="color:var(--muted)">${store.cat}・${store.info}</small>
+    ${avgLabel}
+    <div style="margin-top:6px;"><button class="fav-btn" id="fav_${id}">${favText}</button></div>
+    <hr>
+    <div style="text-align:left;"><b>レビュー</b><div id="rev_${id}" style="max-height:160px;overflow:auto;">${renderReviewListHTML(store.name)}</div></div>
+    <hr>
+    <div style="text-align:left;">
+      <b>レビューを投稿</b>
+      <select id="rate_${id}">
+        <option value="5">★★★★★(5)</option><option value="4">★★★★(4)</option>
+        <option value="3">★★★(3)</option><option value="2">★★(2)</option><option value="1">★(1)</option>
+      </select>
+      <textarea id="txt_${id}" style="width:100%;margin-top:4px;"></textarea>
+      <button id="sub_${id}" style="width:100%;margin-top:6px;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:6px;">投稿</button>
+    </div>
+  </div>`;
+  const popup=L.popup({maxWidth:360}).setLatLng(marker.getLatLng()).setContent(html).openOn(map);
+  setTimeout(()=>{
+    document.getElementById(`fav_${id}`).onclick=()=>{toggleFav(store.name);};
+    document.getElementById(`sub_${id}`).onclick=()=>{
+      const r=parseInt(document.getElementById(`rate_${id}`).value);
+      const t=document.getElementById(`txt_${id}`).value.trim();
+      addReview(store.name,r,t);
+      popup.setContent(openStorePopup(store,idx,marker));
+    };
+  },80);
+}
+
+function toggleFav(name){
+  if(favorites.includes(name)) favorites=favorites.filter(n=>n!==name);
+  else favorites.push(name);
+  localStorage.setItem('rs_favorites',JSON.stringify(favorites));
+  renderMarkers(document.getElementById('categoryFilter').value, document.getElementById('searchBox').value.trim());
+}
+
+function addReview(name,rating,text){
+  if(!reviews[name]) reviews[name]=[];
+  reviews[name].push({rating,text,date:new Date().toISOString()});
+  localStorage.setItem('rs_reviews',JSON.stringify(reviews));
+}
+
+// 検索・カテゴリ変更イベント
+document.getElementById('searchBox').addEventListener('input',e=>{
+  renderMarkers(document.getElementById('categoryFilter').value,e.target.value.trim());
+});
+document.getElementById('categoryFilter').addEventListener('change',e=>{
+  renderMarkers(e.target.value,document.getElementById('searchBox').value.trim());
+});
+
+// 現在地ボタン
+document.getElementById('locateBtn').addEventListener('click',()=>{
+  if(!navigator.geolocation){alert("位置情報が使えません");return;}
+  navigator.geolocation.getCurrentPosition(pos=>{
+    const {latitude,longitude}=pos.coords;
+    map.setView([latitude,longitude],15);
+    L.marker([latitude,longitude]).addTo(map).bindPopup("📍 現在地").openPopup();
+  },()=>alert("位置情報を取得できませんでした"));
+});
+
+// 初期描画
+renderMarkers();
+</script>
+
+</body>
+</html>
+
